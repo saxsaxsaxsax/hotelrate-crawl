@@ -16,10 +16,11 @@ from mcp.server.fastmcp import Context, FastMCP
 from hotelrate.config import Settings
 from hotelrate.schemas import (
     BatchQuoteRequest,
+    JpHotelSearchRequest,
     LiveQuoteRequest,
     Platform,
 )
-from hotelrate.services import LiveQuoteService
+from hotelrate.services import JpHotelSearchService, LiveQuoteService
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +138,7 @@ def register_tools(mcp: FastMCP) -> None:
         city: str = "",
         adults: int = 2,
         children: int = 0,
+        rooms: int = 1,
         currency: str = "USD",
         platforms: list[str] | None = None,
         locale: str = "en-US",
@@ -154,6 +156,7 @@ def register_tools(mcp: FastMCP) -> None:
             city: City name to help URL discovery (e.g. "Tokyo")
             adults: Number of adults (1-8, default: 2)
             children: Number of children (0-6, default: 0)
+            rooms: Number of rooms (1-10, default: 1)
             currency: ISO 4217 currency code (default: "USD")
             platforms: List of platforms to query. Options: "trip", "booking",
                       "agoda", "google_hotels". Default: all enabled platforms.
@@ -188,6 +191,7 @@ def register_tools(mcp: FastMCP) -> None:
             checkout=co,
             adults=adults,
             children=children,
+            rooms=rooms,
             currency=currency,
             platforms=platform_list,
             locale=locale,
@@ -210,7 +214,7 @@ def register_tools(mcp: FastMCP) -> None:
         Args:
             hotels: List of hotel query dicts. Each must have "hotel_name" and
                     optionally "checkin", "checkout", "city", "adults", "children",
-                    "currency", "platforms", "locale".
+                    "rooms", "currency", "platforms", "locale".
             concurrency: Max number of hotels to query concurrently (1-10, default: 3)
         """
         service: LiveQuoteService = ctx.request_context.lifespan_context["service"]
@@ -248,6 +252,7 @@ def register_tools(mcp: FastMCP) -> None:
                     checkout=co,
                     adults=entry.get("adults", 2),
                     children=entry.get("children", 0),
+                    rooms=entry.get("rooms", 1),
                     currency=entry.get("currency", "USD"),
                     platforms=platform_list,
                     locale=entry.get("locale", "en-US"),
@@ -257,6 +262,64 @@ def register_tools(mcp: FastMCP) -> None:
         batch_request = BatchQuoteRequest(hotels=requests, concurrency=concurrency)
         progress_cb = _build_progress_bridge(ctx)
         response = await service.batch_quote(batch_request, on_progress=progress_cb)
+        return response.model_dump(mode="json")
+
+    @mcp.tool()
+    async def hotel_search_jp(
+        ctx: Context,
+        checkin: str,
+        checkout: str,
+        max_price_jpy: int,
+        destination: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        radius: float = 1.0,
+        adults: int = 1,
+        rooms: int = 1,
+        max_candidates: int = 20,
+        max_compare_hotels: int = 5,
+        platforms: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Discover available hotels in Japan and compare a bounded OTA shortlist.
+
+        Rakuten Travel VacantHotelSearch supplies up to 30 candidates. Only the
+        first ``max_compare_hotels`` candidates are passed to the existing
+        Trip.com, Booking.com, Agoda, and Google Hotels quote flow. Results keep
+        Japanese hotel names and return JPY prices.
+
+        Args:
+            checkin: Check-in date in YYYY-MM-DD format.
+            checkout: Check-out date in YYYY-MM-DD format.
+            max_price_jpy: Maximum Rakuten display price in JPY.
+            destination: Japanese area name or Rakuten area path, e.g. "大阪",
+                         "なんば", or "japan/osaka/shi/D".
+            latitude: WGS84 latitude; provide together with longitude.
+            longitude: WGS84 longitude; provide together with latitude.
+            radius: Coordinate search radius in km (0.1-3.0, default: 1.0).
+            adults: Adults per room (1-8, default: 1).
+            rooms: Number of rooms (1-10, default: 1).
+            max_candidates: Rakuten candidates to return (1-30, default: 20).
+            max_compare_hotels: Candidates to send to OTA comparison (0-10, default: 5).
+            platforms: Optional OTA subset: trip, booking, agoda, google_hotels.
+        """
+        service: JpHotelSearchService = (
+            ctx.request_context.lifespan_context["jp_search_service"]
+        )
+        request = JpHotelSearchRequest(
+            checkin=date.fromisoformat(checkin),
+            checkout=date.fromisoformat(checkout),
+            adults=adults,
+            rooms=rooms,
+            destination=destination,
+            latitude=latitude,
+            longitude=longitude,
+            radius_km=radius,
+            max_price_jpy=max_price_jpy,
+            max_candidates=max_candidates,
+            max_compare_hotels=max_compare_hotels,
+            platforms=_resolve_platforms(platforms),
+        )
+        response = await service.search(request)
         return response.model_dump(mode="json")
 
     @mcp.tool()
@@ -282,7 +345,10 @@ def register_tools(mcp: FastMCP) -> None:
             }
             if p == Platform.GOOGLE_HOTELS and settings.google_skip:
                 info["enabled"] = False
-                info["note"] = "Skipped by default (GOOGLE_SKIP=true). Pass platforms=['google_hotels'] to force."
+                info["note"] = (
+                    "Skipped by default (GOOGLE_SKIP=true). "
+                    "Pass platforms=['google_hotels'] to force."
+                )
             platforms.append(info)
 
         return {
@@ -379,6 +445,8 @@ def register_tools(mcp: FastMCP) -> None:
                 "default_locale": settings.default_locale,
                 "default_checkin_offset_days": settings.default_checkin_offset_days,
                 "default_length_of_stay": settings.default_length_of_stay,
+                "rakuten_application_id_configured": bool(settings.application_id.strip()),
+                "rakuten_access_key_configured": bool(settings.rakuten_access_key.strip()),
             },
             "issues": preflight_issues,
             "setup_commands": setup_commands,

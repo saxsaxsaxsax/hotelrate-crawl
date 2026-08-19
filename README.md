@@ -185,6 +185,41 @@ hotels:
 concurrency: 3   # 1-10
 ```
 
+### `hotel_search_jp`
+
+Discover currently available hotels through Rakuten Travel, then pass only a
+bounded shortlist to the existing OTA comparison flow. Set `APPLICATION_ID`
+and `RAKUTEN_ACCESS_KEY` in `.env`; these credentials are never sent to the OTA
+collectors or included in results.
+
+```yaml
+checkin:            "2026-10-28"
+checkout:           "2026-10-30"
+destination:        "大阪"       # or "なんば", "japan/osaka/shi/D"
+adults:             1            # per room
+rooms:              1
+radius:              1.0          # used with latitude/longitude; max 3 km
+max_price_jpy:      12000
+max_candidates:     20           # 1-30
+max_compare_hotels: 5            # 0-10; limits Playwright work
+platforms:          ["trip", "booking", "agoda"]
+```
+
+Instead of `destination`, pass WGS84 `latitude` and `longitude`. The response
+keeps Japanese hotel names and includes the Rakuten hotel number, address,
+coordinates, Rakuten display price, review score, one lowest JPY rate per OTA,
+and the overall cheapest price/site. Candidate discovery respects `rooms`; the
+existing Trip.com, Booking.com, and Agoda collectors now also forward that room
+count to their final rate URL. Named destinations are resolved against the
+official Rakuten `GetAreaClass` response, cached for the server lifetime; an
+explicit area path skips that lookup.
+
+`DEMO_MODE=true` still calls the Rakuten API for real candidate discovery but
+uses deterministic mock rates for the OTA comparison stage. If Rakuten is
+unavailable or `APPLICATION_ID` is missing, `hotel_search_jp` returns a
+structured `rakuten_status: "error"` response; `hotel_quote` and
+`hotel_quote_batch` continue to work normally.
+
 ### `list_platforms`
 
 List supported OTA platforms and their current status.
@@ -290,6 +325,9 @@ All via environment variables or `.env` file:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DEMO_MODE` | `true` | `true` = synthetic data, `false` = live Playwright crawls |
+| `APPLICATION_ID` | empty | Rakuten Web Service Application ID for `hotel_search_jp` |
+| `RAKUTEN_ACCESS_KEY` | empty | Rakuten Web Service access key, sent only as a header |
+| `RAKUTEN_TIMEOUT_SECONDS` | `20` | Rakuten Travel API request timeout |
 | `HEADLESS` | `true` | Show / hide browser windows |
 | `GOOGLE_SKIP` | `true` | Skip Google Hotels (slower, often blocked) |
 | `FIRECRAWL_ENABLED` | `true` | Enable Firecrawl for URL discovery |
@@ -337,7 +375,7 @@ src/hotelrate/
 ├── apps/
 │   ├── mcp/               MCP Server (main interface)
 │   │   ├── server.py      FastMCP server + CLI routing
-│   │   ├── tools.py       4 MCP tool definitions
+│   │   ├── tools.py       MCP tool definitions
 │   │   └── cli/           setup & doctor subcommands
 │   ├── api/               FastAPI REST endpoints (optional)
 │   └── worker/            APScheduler periodic crawler (optional)
@@ -345,9 +383,11 @@ src/hotelrate/
 │   ├── trip/              Trip.com adapter
 │   ├── booking/           Booking.com adapter
 │   ├── agoda/             Agoda adapter
-│   └── google_hotels/     Google Hotels adapter
+│   ├── google_hotels/     Google Hotels adapter
+│   └── rakuten/           Candidate discovery client + Japanese area codes
 ├── services/
-│   └── live_quote_service.py   Core orchestration
+│   ├── live_quote_service.py   Existing OTA quote orchestration
+│   └── jp_hotel_search.py      Rakuten discovery → bounded OTA comparison
 ├── schemas/               Pydantic models
 ├── core/                  Normalizer, matcher, locale helpers
 ├── infra/                 Database layer (SQLAlchemy, optional)
@@ -362,7 +402,7 @@ src/hotelrate/
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[all,dev]"
 
-pytest tests/ -v          # 112 tests
+pytest tests/ -v          # 121 tests
 ruff check src/ tests/    # lint
 hotelrate-mcp doctor      # environment health
 ```

@@ -22,6 +22,7 @@ class SearchRequest(BaseModel):
     checkout: date
     adults: int = Field(default=2, ge=1, le=8)
     children: int = Field(default=0, ge=0, le=6)
+    rooms: int = Field(default=1, ge=1, le=10)
     currency: str = Field(
         default="USD",
         min_length=3,

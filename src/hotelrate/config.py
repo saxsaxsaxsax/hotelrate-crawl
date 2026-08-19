@@ -15,6 +15,16 @@ class Settings(BaseSettings):
     crawl_interval_minutes: int = Field(default=10, ge=1, le=120)
     crawl_concurrency: int = Field(default=4, ge=1, le=20)
     request_timeout_seconds: int = Field(default=25, ge=5, le=120)
+    application_id: str = Field(
+        default="",
+        description="Rakuten Web Service Application ID; read from APPLICATION_ID.",
+    )
+    rakuten_access_key: str = Field(
+        default="",
+        description="Rakuten Web Service access key; read from RAKUTEN_ACCESS_KEY.",
+    )
+    rakuten_api_base_url: str = "https://openapi.rakuten.co.jp/engine/api"
+    rakuten_timeout_seconds: int = Field(default=20, ge=3, le=120)
     google_request_timeout_seconds: int = Field(default=90, ge=5, le=180)
     crawl_insert_batch_size: int = Field(default=200, ge=20, le=2000)
     platform_max_concurrency: int = Field(default=2, ge=1, le=8)

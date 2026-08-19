@@ -1,3 +1,9 @@
+from hotelrate.schemas.jp_hotel_search import (
+    HotelCandidate,
+    JpHotelSearchRequest,
+    JpHotelSearchResponse,
+    OtaRate,
+)
 from hotelrate.schemas.live_quote import (
     BatchQuoteRequest,
     BatchQuoteResponse,
@@ -10,15 +16,19 @@ from hotelrate.schemas.live_quote import (
 from hotelrate.schemas.rate import NormalizedSnapshot, Platform, RawRateOffer, SearchRequest
 
 __all__ = [
-    "Platform",
-    "SearchRequest",
-    "RawRateOffer",
-    "NormalizedSnapshot",
-    "LiveQuoteRequest",
-    "LiveOffer",
-    "LiveAttempt",
-    "LivePlatformResult",
-    "LiveQuoteResponse",
     "BatchQuoteRequest",
     "BatchQuoteResponse",
+    "HotelCandidate",
+    "JpHotelSearchRequest",
+    "JpHotelSearchResponse",
+    "LiveAttempt",
+    "LiveOffer",
+    "LivePlatformResult",
+    "LiveQuoteRequest",
+    "LiveQuoteResponse",
+    "NormalizedSnapshot",
+    "OtaRate",
+    "Platform",
+    "RawRateOffer",
+    "SearchRequest",
 ]

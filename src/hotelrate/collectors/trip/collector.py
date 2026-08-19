@@ -82,7 +82,7 @@ class TripCollector(BaseCollector):
             "checkOut": request.checkout.isoformat(),
             "adult": request.adults,
             "children": request.children,
-            "crn": 1,
+            "crn": request.rooms,
             "curr": request.currency,
             "barcurr": request.currency,
             "locale": trip_locale_query_value(request.locale),

@@ -1,6 +1,6 @@
 """Tests for the MCP server module.
 
-Uses the MCP SDK in-memory client to exercise all 4 tools without any
+Uses the MCP SDK in-memory client to exercise all tools without any
 network I/O or Playwright browser.
 """
 
@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
 
 from hotelrate.apps.mcp.preflight import check_environment
 from hotelrate.apps.mcp.server import mcp
 from hotelrate.config import Settings, get_settings
-from mcp.shared.memory import create_connected_server_and_client_session
+from hotelrate.schemas import HotelCandidate
 
 
 # ---------------------------------------------------------------------------
@@ -51,11 +52,17 @@ def _force_live_mode(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_force_demo_mode")
-async def test_server_lists_all_four_tools():
+async def test_server_lists_all_tools():
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.list_tools()
         tool_names = sorted(t.name for t in result.tools)
-        assert tool_names == ["health_check", "hotel_quote", "hotel_quote_batch", "list_platforms"]
+        assert tool_names == [
+            "health_check",
+            "hotel_quote",
+            "hotel_quote_batch",
+            "hotel_search_jp",
+            "list_platforms",
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +195,46 @@ async def test_hotel_quote_batch_demo_mode():
         assert len(result.content) >= 1
         data = json.loads(result.content[0].text)
         assert data["total_hotels"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_force_demo_mode")
+async def test_hotel_search_jp_mock_end_to_end():
+    candidate = HotelCandidate(
+        hotel_name="ホテル大阪テスト",
+        rakuten_hotel_no=123456,
+        address="大阪府大阪市北区",
+        latitude=34.70,
+        longitude=135.50,
+        rakuten_price_jpy=9800,
+        review_score=4.3,
+    )
+    mocked_search = AsyncMock(return_value=[candidate])
+    with patch(
+        "hotelrate.collectors.rakuten.client.RakutenTravelClient.search_vacant",
+        new=mocked_search,
+    ):
+        async with create_connected_server_and_client_session(mcp) as client:
+            result = await client.call_tool(
+                "hotel_search_jp",
+                {
+                    "checkin": "2026-10-28",
+                    "checkout": "2026-10-30",
+                    "destination": "大阪",
+                    "max_price_jpy": 12000,
+                    "max_compare_hotels": 1,
+                    "platforms": ["trip"],
+                },
+            )
+
+    assert not result.isError
+    data = json.loads(result.content[0].text)
+    assert data["rakuten_status"] == "ok"
+    assert data["discovered_count"] == 1
+    assert data["compared_count"] == 1
+    assert data["candidates"][0]["hotel_name"] == "ホテル大阪テスト"
+    assert data["candidates"][0]["ota_rates"][0]["platform"] == "trip"
+    assert data["candidates"][0]["ota_rates"][0]["price_jpy"] >= 8000
 
 
 # ---------------------------------------------------------------------------

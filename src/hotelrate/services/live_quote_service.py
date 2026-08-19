@@ -287,6 +287,7 @@ class LiveQuoteService:
                 checkout=checkout,
                 adults=request.adults,
                 children=request.children,
+                rooms=request.rooms,
                 currency=request.currency,
                 locale=request.locale,
                 market=request.market,

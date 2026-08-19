@@ -14,7 +14,7 @@ from mcp.server.fastmcp import FastMCP
 
 from hotelrate.apps.mcp.preflight import check_environment
 from hotelrate.config import get_settings
-from hotelrate.services import LiveQuoteService
+from hotelrate.services import JpHotelSearchService, LiveQuoteService
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,13 @@ async def _lifespan(server: FastMCP) -> AsyncIterator[dict]:
             )
 
     service = LiveQuoteService(settings)
-    yield {"service": service, "settings": settings, "preflight_issues": issues}
+    jp_search_service = JpHotelSearchService(settings, quote_service=service)
+    yield {
+        "service": service,
+        "jp_search_service": jp_search_service,
+        "settings": settings,
+        "preflight_issues": issues,
+    }
 
 
 mcp = FastMCP(
@@ -43,7 +49,8 @@ mcp = FastMCP(
     instructions=(
         "Real-time multi-platform hotel price comparison. "
         "Query hotel rates across Trip.com, Booking.com, Agoda, and Google Hotels. "
-        "Use hotel_quote for single-hotel lookups, hotel_quote_batch for bulk queries, "
+        "Use hotel_search_jp to discover available hotels in Japan and compare the top results, "
+        "hotel_quote for single-hotel lookups, hotel_quote_batch for bulk queries, "
         "list_platforms to see supported OTAs, and health_check to verify the system."
     ),
     lifespan=_lifespan,
